@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   atualizar-json:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, X64]
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v7
@@ -23,28 +23,32 @@ jobs:
 
       - name: Baixar M3U e gerar JSON
         env:
-          IPTV_SOURCE_URL: ${{ secrets.IPTV_SOURCE_URL }}
+          IPTV_INPUT: ${{ secrets.IPTV_SOURCE_URL }}
         run: |
-          if [ -z "$IPTV_SOURCE_URL" ]; then
-            echo "::error::Configure o segredo IPTV_SOURCE_URL nas configurações do repositório."
-            exit 1
-          fi
-          python iptv_importer.py \
-            --input "$IPTV_SOURCE_URL" \
-            --download-to "$RUNNER_TEMP/lista.m3u" \
-            --json-output canais.json \
-            --timeout 90 \
-            --retries 3 \
+          if ([string]::IsNullOrWhiteSpace($env:IPTV_INPUT)) {
+            throw "Configure o segredo IPTV_SOURCE_URL nas configurações do repositório."
+          }
+          $playlistPath = Join-Path $env:RUNNER_TEMP "lista.m3u"
+          python iptv_importer.py `
+            --download-to $playlistPath `
+            --json-output canais.json `
+            --timeout 90 `
+            --retries 3 `
             --quiet
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Salvar JSON atualizado no GitHub
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add canais.json
-          if git diff --cached --quiet; then
-            echo "canais.json não mudou; nenhum commit necessário."
-          else
-            git commit -m "Atualiza canais IPTV"
-            git push
-          fi
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "canais.json não mudou; nenhum commit necessário."
+            exit 0
+          }
+          if ($LASTEXITCODE -ne 1) { throw "Falha ao conferir as alterações no Git." }
+          git commit -m "Atualiza canais IPTV"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git push
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
