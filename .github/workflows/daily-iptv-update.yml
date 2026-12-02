@@ -2,6 +2,7 @@ name: Atualizar canais IPTV diariamente
 
 on:
   schedule:
+    # 06:17 UTC corresponde a 03:17 no horário de Brasília.
     - cron: "17 6 * * *"
   workflow_dispatch:
 
@@ -33,7 +34,7 @@ jobs:
             --download-to "$RUNNER_TEMP/lista.m3u" \
             --json-output canais.json \
             --timeout 90 \
-            --retries 2 \
+            --retries 3 \
             --quiet
 
       - name: Salvar JSON atualizado no GitHub
