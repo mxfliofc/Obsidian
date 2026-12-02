@@ -10,6 +10,8 @@ import re
 import sys
 import time
 import unicodedata
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Iterator
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -17,6 +19,24 @@ from urllib.request import Request, urlopen
 
 IPTV_ORG_CHANNELS = "https://iptv-org.github.io/api/channels.json"
 IPTV_ORG_LOGOS = "https://iptv-org.github.io/api/logos.json"
+
+
+def retry_wait_seconds(error: Exception, attempt: int) -> int:
+    """Choose a retry delay, honoring an HTTP Retry-After header when present."""
+    if isinstance(error, HTTPError):
+        retry_after = error.headers.get("Retry-After") if error.headers else None
+        if retry_after:
+            try:
+                delay = float(retry_after)
+            except ValueError:
+                try:
+                    delay = (parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds()
+                except (TypeError, ValueError, OverflowError):
+                    delay = 0
+            if delay > 0:
+                return min(int(delay), 300)
+        return min(15 * (2 ** attempt), 120)
+    return min(2 ** attempt, 10)
 
 
 def parse_m3u(text: str) -> list[dict[str, Any]]:
@@ -106,7 +126,7 @@ def read_playlist(source: str, timeout: float, download_to: str, retries: int) -
             if os.path.exists(temporary_path):
                 os.remove(temporary_path)
             if attempt < retries:
-                wait_seconds = min(2 ** attempt, 10)
+                wait_seconds = retry_wait_seconds(last_error, attempt)
                 print(f"Download falhou ({last_error}); nova tentativa em {wait_seconds}s...")
                 time.sleep(wait_seconds)
         raise RuntimeError(
